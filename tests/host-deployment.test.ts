@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import Database from 'better-sqlite3'
+import { OwnerConfigSchema } from '../src/github/owner.js'
 // @ts-expect-error operator scripts intentionally expose plain JavaScript
 import { initHost, loadHost, doctor, health, assertIdleData, writeJson, inside, switchRuntime, handoffStatus, pauseForHandoff } from '../scripts/host.mjs'
 // @ts-expect-error operator scripts intentionally expose plain JavaScript
@@ -47,6 +48,13 @@ test.skipIf(!RUNTIME_BUILT)('backup/restore preserves SQLite and issue evidence,
   fs.writeFileSync(join(iData, '.adng.stop'), 'preserve original pause reason')
   writeJson(join(iData, 'state.json'), { issue: 7, runs: 1, status: 'published' })
   writeJson(join(f.home, 'configs/integrations/github.json'), { sourceConfig: '../project.json', dataDir: '../../data/integration', repo: 'fixture/repo', enabled: true })
+  const ownerData = join(f.home, 'data/owner')
+  fs.mkdirSync(ownerData)
+  fs.writeFileSync(join(ownerData, '.adng.stop'), 'Owner paused')
+  writeJson(join(f.home, 'configs/integrations/owner.json'), {
+    owner: 'fixture', authors: ['fixture'], sourceConfig: '../project.json',
+    dataDir: '../../data/owner', engine: 'writer', enabled: true,
+  })
   const backup = join(f.root, 'snapshot')
   expect((await backupState(f.config, backup)).gate).toBe('HOST_BACKUP_PASS')
   expect(fs.existsSync(join(backup, 'data/auth.json'))).toBe(false)
@@ -57,6 +65,9 @@ test.skipIf(!RUNTIME_BUILT)('backup/restore preserves SQLite and issue evidence,
   expect(JSON.parse(fs.readFileSync(join(restoredHome, 'configs/integrations/github.json'), 'utf8')).enabled).toBe(false)
   expect(JSON.parse(fs.readFileSync(join(restoredHome, 'data/integrations/github.json/state.json'), 'utf8')).runs).toBe(1)
   expect(fs.existsSync(join(restoredHome, 'configs/.adng.stop'))).toBe(true)
+  const restoredOwner = JSON.parse(fs.readFileSync(join(restoredHome, 'configs/integrations/owner.json'), 'utf8'))
+  expect(OwnerConfigSchema.parse(restoredOwner)).toMatchObject({ enabled: false, dataDir: '../../data/integrations/owner.json' })
+  expect(fs.existsSync(join(restoredHome, 'data/integrations/owner.json/.adng.stop'))).toBe(true)
   fs.appendFileSync(join(backup, 'BACKLOG.md'), 'tampered')
   await expect(restoreState(backup, join(f.root, 'bad'), loadHost(f.home).runtime)).rejects.toThrow('checksum')
   expect(fs.existsSync(join(f.root, 'bad'))).toBe(false)

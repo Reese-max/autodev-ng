@@ -141,4 +141,9 @@ describe('host trial acceptance contract (issue #38)', () => {
     expect(commands.length).toBeGreaterThan(0)
     for (const [, command] of commands) expect(command).toMatch(/\s--home\s+\S+/)
   })
+
+  test('the Herdr boot checklist uses the supported host doctor command', () => {
+    const boot = docText().split('\n').find(line => line.startsWith('| `boot-reconnect` |'))
+    expect(boot).toContain('`scripts/host.mjs doctor --home DIR`')
+  })
 })

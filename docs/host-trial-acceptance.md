@@ -56,11 +56,15 @@
 
 | criterion | 驗收內容 | 既有工具（不重新開發） |
 |---|---|---|
-| `boot-reconnect` | 未登入桌面重開機後由正確帳號載入指定 release 與設定；Herdr 定位／恢復正確工作；完成至少一次真實 Issue → Agent → 宿主驗證／獨立審查 → 草稿 PR | `scripts/install-host-task.ps1`（Password logon，`-WhatIf` 先行）、`scripts/host.mjs doctor --home DIR --live`、`scripts/verify-host-release.mjs` |
+| `boot-reconnect` | 未登入桌面重開機後由正確帳號載入指定 release 與設定；Herdr 定位／恢復正確工作；完成至少一次真實 Issue → Agent → 宿主驗證／獨立審查 → 草稿 PR | `scripts/install-host-task.ps1`（Password logon，`-WhatIf` 先行）、`scripts/host.mjs doctor --home DIR`、`scripts/verify-host-release.mjs` |
 | `fault-injection` | 對 worker／控制端／Herdr server 的已授權中斷：等待端失聯、完成未落地、重複事件／同案競爭、長靜默、waiting-human；零錯單、零重複 writer／PR、零假成功；unknown 安全隔離 | execution／Issue state、team.db、`scripts/host.mjs health --home DIR`；auth／quota 失敗用隔離 fixture |
 | `backup-restore-rollback` | 依停工條件建私有快照、新目錄還原核對 Issue 收據／成果雜湊／attempt／成本；保持 integrations disabled 與暫停；失敗更新回切已驗證 runtime；schema 不相容不得直接降版覆寫 | `scripts/host.mjs handoff|pause|backup|restore|switch|rollback`（backup／restore 實作在 `scripts/host-state.mjs`） |
 | `external-offline-alert` | 被監控主機之外的觀察端收心跳，主機離線時告警真的送達授權通知管道；記錄事件／偵測／送達時間、去重與恢復通知 | `scripts/host.mjs health --home DIR --out FILE`＋另一台主機的 `scripts/check-host-heartbeat.mjs --file FILE --host HOSTID` |
 | `trial-72h` | 完成固定故障演練後的 72 小時觀測窗；須跨多個 repo 產生可驗收成果，不以空轉計時 | 既有 daemon／supervise 收據、attempt 帳務、delivery-health 報告（僅在其實際可用並驗證後引用） |
+
+`scripts/host.mjs doctor --home DIR` 檢查主機設定及 runtime。現有 `--live` 的 worker 探針只支援 Codex。Herdr 版本、登入與真實任務由指定 Windows 主機另行取證。
+
+`install-host-task.ps1` 的 `worker` 角色啟動本機 backlog。`install-github-issues-task.ps1` 的 Owner 排程要求互動登入。試行前須在授權主機選定無桌面登入時執行 `github owner-run` 的方式，固定測試 repo 範圍、Worker 帳號與 release，並保存真正的開機及接單回執。
 
 ## `trial-72h` metrics 合約
 
