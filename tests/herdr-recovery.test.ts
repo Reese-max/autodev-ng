@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HerdrEngine } from '../src/engines/herdr.js'
 import { createExecutionObservation, readExecution } from '../src/engines/execution-observation.js'
+import { herdrDispatchPath, herdrResultPath } from '../src/engines/herdr-result.js'
 import { PreflightCache } from '../src/preflight.js'
 import type { runProcess } from '../src/engines/proc.js'
 
@@ -95,6 +96,29 @@ test('completion before host receipt: restart only proposes validation, preservi
     expect((await inspect(f.root)).recovery).toMatchObject({ state: 'validation-required', nextAction: 'verify-existing-result', redispatchAllowed: false })
     expect(JSON.parse(bytes).baseCommit).toBe(base)
     expect(readFileSync(receipt, 'utf8')).toBe(bytes)
+    expect(f.runner).toHaveBeenCalledTimes(1); expect(f.commit).not.toHaveBeenCalled()
+  } finally { observer.finish('unconfirmed') }
+})
+
+test.each(['corrupt', 'mismatched'] as const)('a completion cannot override %s dispatch intent', async kind => {
+  const f = fixture(async opts => { result(opts); return timeout })
+  const observer = createExecutionObservation({ dataDir: f.root, adapter: 'herdr', job: f.job })
+  try {
+    await f.engine().run({ ...f.job, control: observer.control })
+    observer.finish('unconfirmed')
+    const herdr = join(f.root, 'herdr')
+    const intentPath = herdrDispatchPath(herdr, f.job.executionId)
+    const intent = JSON.parse(readFileSync(intentPath, 'utf8'))
+    const corruptIntent = kind === 'corrupt' ? '{' : JSON.stringify({ ...intent, launcher: 'different-launcher.ps1' })
+    writeFileSync(intentPath, corruptIntent)
+    const receiptPath = herdrResultPath(herdr, intent.requestId)
+    const receipt = readFileSync(receiptPath, 'utf8')
+    const recovery = { state: 'unknown', reason: 'dispatch-identity-unverified', nextAction: 'manual-recovery',
+      backendStopConfirmed: false, redispatchAllowed: false }
+    expect((await inspect(f.root)).recovery).toMatchObject(recovery)
+    expect(await f.engine().run(f.job)).toMatchObject({ recoveryRequired: true, backendRecovery: recovery })
+    expect(readFileSync(intentPath, 'utf8')).toBe(corruptIntent)
+    expect(readFileSync(receiptPath, 'utf8')).toBe(receipt)
     expect(f.runner).toHaveBeenCalledTimes(1); expect(f.commit).not.toHaveBeenCalled()
   } finally { observer.finish('unconfirmed') }
 })

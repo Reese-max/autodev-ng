@@ -3,7 +3,7 @@ import { lstatSync, opendirSync, type Dir } from 'node:fs'
 import { join } from 'node:path'
 import { captureExecutionReadonly, MAX_TRACKED_EXECUTION_FILES } from './execution-observation.js'
 import {
-  captureHerdrExpectedFile, captureHerdrResultFile, herdrResultPath, normalizeRepoPath,
+  captureHerdrExpectedFile, captureHerdrResultFile, herdrDispatchPath, herdrResultPath, normalizeRepoPath,
   type HerdrExpectedCapture, type HerdrResultCapture,
 } from './herdr-result.js'
 
@@ -12,7 +12,8 @@ type Status = 'untracked' | 'missing' | 'invalid' | 'unsupported' | 'mismatch' |
 type Reason = 'execution-missing' | 'execution-invalid' | 'execution-conflict' | 'execution-unavailable'
   | 'adapter-mismatch' | 'expected-missing' | 'expected-invalid' | 'expected-unsupported'
   | 'expected-unavailable' | 'expected-conflict' | 'expected-binding-mismatch' | 'request-selector-mismatch'
-  | 'store-capacity' | 'selection-changed' | 'result-missing-or-unsupported' | 'result-invalid'
+  | 'store-capacity' | 'selection-changed' | 'dispatch-unverified' | 'dispatch-conflict'
+  | 'result-missing-or-unsupported' | 'result-invalid'
   | 'result-unsupported' | 'result-mismatch' | 'result-unavailable' | 'v1-correlated'
 
 export interface HerdrCompletionObservation {
@@ -34,7 +35,7 @@ export interface HerdrCompletionObservation {
 }
 
 type Expected = Extract<HerdrExpectedCapture, { ok: true }>
-type Selection = { ok: true; filename: string; capture: Expected }
+type Selection = { ok: true; filename: string; capture: Expected; dispatchSha256?: string }
   | { ok: false; status: Status; reason: Reason }
 
 function safeId(value: string): string {
@@ -77,7 +78,15 @@ export function selectHerdrExpected(root: string, execution: { executionId: stri
         return { ok: false, status: 'mismatch', reason: 'expected-binding-mismatch' }
       selected = { ok: true, filename: entry.name, capture }
     }
-    return selected ?? { ok: false, status: 'missing', reason: 'expected-missing' }
+    if (!selected) return { ok: false, status: 'missing', reason: 'expected-missing' }
+    const intent = captureHerdrExpectedFile(herdrDispatchPath(root, execution.executionId))
+    // Evidence from older hosts can predate dispatch intents. A present intent must agree.
+    if (!intent.ok) return intent.kind === 'missing' ? selected : { ok: false, status: intent.kind, reason: 'dispatch-unverified' }
+    const fields = ['requestId', 'executionId', 'repo', 'taskId', 'baseCommit', 'session', 'launcher', 'issuedAt'] as const
+    const expected = selected.capture.expected
+    if (fields.some(field => intent.expected[field] !== expected[field]))
+      return { ok: false, status: 'conflict', reason: 'dispatch-conflict' }
+    return { ...selected, dispatchSha256: intent.sha256 }
   } catch {
     return { ok: false, status: 'unavailable', reason: 'expected-unavailable' }
   } finally {
@@ -115,7 +124,8 @@ export function inspectHerdrCompletion(dataDir: string, target: { executionId: s
   if (!recheckedExecution.ok || recheckedExecution.location !== execution.location || recheckedExecution.sha256 !== execution.sha256)
     return deny('changing', 'selection-changed')
   const recheckedExpected = selectHerdrExpected(join(dataDir, 'herdr'), recheckedExecution.record)
-  if (!recheckedExpected.ok || recheckedExpected.filename !== selected.filename || recheckedExpected.capture.sha256 !== selected.capture.sha256)
+  if (!recheckedExpected.ok || recheckedExpected.filename !== selected.filename || recheckedExpected.capture.sha256 !== selected.capture.sha256
+    || recheckedExpected.dispatchSha256 !== selected.dispatchSha256)
     return deny('changing', 'selection-changed')
   if (!result.check.ok) return deny(result.check.kind, result.check.kind === 'missing' ? 'result-missing-or-unsupported' : result.check.kind === 'invalid' ? 'result-invalid' : result.check.kind === 'unsupported' ? 'result-unsupported' : 'result-mismatch')
   return deny(result.check.result.status === 'done' ? 'correlated-v1-done' : 'correlated-v1-failed', 'v1-correlated')
