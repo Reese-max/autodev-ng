@@ -16,6 +16,7 @@ export const OwnerConfigSchema = GithubConfigSchema.omit({ repo: true, base: tru
   owner: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/),
   projects: z.record(GithubConfigSchema.shape.repo, z.string().min(1)).optional(),
   verifyCommands: z.record(GithubConfigSchema.shape.repo, GithubConfigSchema.shape.verifyCommand.unwrap()).optional(),
+  herdrIntakes: z.record(GithubConfigSchema.shape.repo, GithubConfigSchema.shape.herdrIntake.unwrap()).optional(),
 }).strict()
 type OwnerConfig = z.infer<typeof OwnerConfigSchema>
 export type OwnerGithubConfig = GithubConfig & { billingScopeResolver?: () => ExtraBillingScope[] }
@@ -77,9 +78,10 @@ export function ownerBillingScopes(cfg: OwnerConfig, repos: Repo[], currentRepo:
 }
 
 export function repoConfig(cfg: OwnerConfig, repo: Repo, billingScopeResolver?: () => ExtraBillingScope[]): OwnerGithubConfig {
-  const { owner: _owner, projects, verifyCommands, ...source } = cfg
+  const { owner: _owner, projects, verifyCommands, herdrIntakes, ...source } = cfg
   const project = Object.entries(projects ?? {}).find(([name]) => name.toLowerCase() === repo.full_name.toLowerCase())?.[1]
   const child = GithubConfigSchema.parse({ ...source, sourceConfig: project ?? cfg.sourceConfig,
+    herdrIntake: Object.entries(herdrIntakes ?? {}).find(([name]) => name.toLowerCase() === repo.full_name.toLowerCase())?.[1] ?? source.herdrIntake,
     verifyCommand: Object.entries(verifyCommands ?? {}).find(([name]) => name.toLowerCase() === repo.full_name.toLowerCase())?.[1],
     repo: repo.full_name, base: repo.default_branch, template: !project,
     dataDir: repoDataDir(cfg, repo.full_name),
@@ -262,7 +264,11 @@ export async function runOwner(cfg: OwnerConfig, scanOnly = false, discover = di
 export async function ownerCli(mode: string, file: string, deps: { discover?: typeof discoverRepos; run?: typeof runGithub } = {}): Promise<void> {
   const policyContent = readFileSync(file) // 快照產生 cfg 的那份位元組，供執行中重核對（issue #41）
   const raw = OwnerConfigSchema.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(policyContent)))
+  const resolveIntake = (intake: NonNullable<GithubConfig['herdrIntake']>) =>
+    ({ ...intake, evidenceFile: resolve(dirname(file), intake.evidenceFile) })
   const cfg = { ...raw, sourceConfig: resolve(dirname(file), raw.sourceConfig), dataDir: resolve(dirname(file), raw.dataDir),
+    herdrIntake: raw.herdrIntake && resolveIntake(raw.herdrIntake),
+    herdrIntakes: raw.herdrIntakes && Object.fromEntries(Object.entries(raw.herdrIntakes).map(([repo, intake]) => [repo, resolveIntake(intake)])),
     projects: raw.projects ? Object.fromEntries(Object.entries(raw.projects).map(([repo, path]) => [repo, resolve(dirname(file), path)])) : undefined }
   const statusFile = join(cfg.dataDir, 'status.json')
   const result = mode === 'owner-status'

@@ -11,7 +11,7 @@ import { HerdrEngine } from '../src/engines/herdr.js'
 import { PreflightCache } from '../src/preflight.js'
 import { KernelVerifier } from '../src/engines/kernel-verifier.js'
 import { RunDb } from '../src/db.js'
-import { publishIssue, runGithub } from '../src/github/runner.js'
+import { publishIssue, runGithub, runGithubOutcome } from '../src/github/runner.js'
 import type { GithubClient } from '../src/github/client.js'
 import { herdrIntakeRuntimeHash } from '../src/github/herdr-admission.js'
 import { attemptAccounting } from '../src/engines/attempt-accounting.js'
@@ -97,7 +97,7 @@ test.each(['off', 'missing', 'unpinned', 'expired', 'future', 'long-lived', 'pro
   expect(f.state.runs).toBe(0)
 })
 
-test.each(['valid', 'wrong-receipt', 'agent-commit', 'original-already-green', 'candidate-still-red', 'review-rejected', 'budget-exhausted', 'dirty-checkout', 'wrong-origin'])('real offline Herdr intake lifecycle enforces publication gates (%s)', async mode => {
+test.each(['valid', 'wrong-receipt', 'agent-commit', 'original-already-green', 'candidate-still-red', 'review-rejected', 'budget-exhausted', 'dirty-checkout', 'wrong-origin', 'missing-canary'])('real offline Herdr intake lifecycle enforces publication gates (%s)', async mode => {
   const f = fixture(), cfg = f.cfg
   cfg.enabled = true; cfg.publish = true
   const cwd = join(cfg.dataDir, 'issue-35/repo'); mkdirSync(cwd, { recursive: true })
@@ -145,6 +145,15 @@ test.each(['valid', 'wrong-receipt', 'agent-commit', 'original-already-green', '
   const pushed = vi.fn(), publish: typeof publishIssue = (c, s, api) => publishIssue(c, s, api, assertPublishable, pushed)
   if (mode === 'dirty-checkout') writeFileSync(join(cwd, 'unowned.txt'), 'dirty')
   if (mode === 'wrong-origin') git(cwd, ['remote', 'set-url', 'origin', 'https://github.com/other/project.git'])
+  if (mode === 'missing-canary') {
+    rmSync(cfg.herdrIntake!.evidenceFile)
+    const outcome = await runGithubOutcome(cfg, { client, execute, publish })
+    expect(outcome.attempted).toBe(false)
+    expect(outcome.recoveryRequired).toBeUndefined()
+    expect(readState(cfg, 35)).toMatchObject({ status: 'blocked', runs: 0, controlReason: 'preflight-failed' })
+    expect(dispatches).toBe(0); expect(client.createPr).not.toHaveBeenCalled(); expect(pushed).not.toHaveBeenCalled()
+    return
+  }
   const outcome = await runGithub(cfg, { client, execute, publish })
   if (mode !== 'valid') {
     expect(outcome).not.toBe('35: published')

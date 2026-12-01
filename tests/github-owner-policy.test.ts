@@ -106,6 +106,26 @@ test('ownerCli 與 runOwner 真實接線：撤回後停止派送下一個 repo',
   expect(run).toHaveBeenCalledTimes(1)
 })
 
+test('owner CLI binds each Herdr intake receipt to its own repository and config directory', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'adng-owner-herdr-')); dirs.push(root)
+  const file = join(root, 'owner.json')
+  const intake = { enabled: true, evidenceFile: 'two-canary.json', evidenceSha256: 'a'.repeat(64) }
+  writeFileSync(file, JSON.stringify({
+    owner: 'owner', authors: ['owner'], sourceConfig: 'source.json', dataDir: 'data',
+    engine: 'writer', enabled: true, herdrIntakes: { 'Owner/Two': intake },
+  }))
+  const repos = ['owner/one', 'owner/two'].map(full_name => ({
+    full_name, owner: { login: 'owner' }, default_branch: 'main',
+    archived: false, disabled: false, has_issues: true, permissions: { push: true },
+  }))
+  const run = vi.fn(async (_child: GithubConfig) => 'idle')
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+  try { await ownerCli('owner-run', file, { discover: () => repos, run }) }
+  finally { log.mockRestore() }
+  expect(run.mock.calls.map(([child]) => [child.repo, child.herdrIntake]))
+    .toEqual([['owner/one', undefined], ['owner/two', { ...intake, evidenceFile: join(root, 'two-canary.json') }]])
+})
+
 test('policyFileCheck：檔案未變→true；內容變更/刪除/毀損→false（fail-closed）', () => {
   const dir = mkdtempSync(join(tmpdir(), 'adng-policy-file-')); dirs.push(dir)
   const file = join(dir, 'owner.json')

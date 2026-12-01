@@ -4,6 +4,8 @@ Ordinary authorized bugfix Issues have a separate, default-off Herdr admission p
 
 The trusted GitHub config may contain `herdrIntake: { enabled, evidenceFile, evidenceSha256 }`. Omit it or keep `enabled: false` until an operator separately authorizes and observes the Windows canary below. `evidenceFile` is relative to the GitHub config; the hash pins its exact bytes. Store receipts outside the directory scanned as fleet source configs. No enabled production config or native canary receipt is shipped by this change.
 
+Owner configurations may use `herdrIntakes` to set a separate opt-in and pinned receipt per `owner/repo`. A repository entry overrides the shared `herdrIntake` setting when present. Receipt paths are relative to the owner configuration file. Each receipt must match the repository selected by the runner.
+
 An enabled policy requires a regular bounded receipt (`herdr-github-intake-acceptance/v1`, at most 64 KB). Every field is required:
 
 | Binding | Fields |
