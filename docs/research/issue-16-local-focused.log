@@ -1,0 +1,14 @@
+exit=0
+cmd=npx vitest run tests/github-repair.test.ts
+npm notice run autodev-ng@0.1.0 npx
+npm notice run vitest run tests/github-repair.test.ts
+
+ RUN  v4.1.11 <repo>
+
+npm notice run autodev-ng@0.1.0 build
+npm notice run tsc -p tsconfig.build.json
+
+ Test Files  1 passed (1)
+      Tests  21 passed (21)
+   Start at  04:21:48
+   Duration  423.72s (transform 1.95s, setup 46ms, import 2.84s, tests 404.65s, environment 0ms)
