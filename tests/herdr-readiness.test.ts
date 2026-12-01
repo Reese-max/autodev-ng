@@ -381,10 +381,25 @@ test('self-review: server protocol is validated before inclusion in a receipt', 
   expect((await engine.preflight()).detail).not.toContain('fixture-protocol-token')
 })
 
+test('an uncertain launcher failure invalidates an otherwise healthy preflight cache', async () => {
+  const { dir, launcher, cache } = fixture()
+  const runner: typeof runProcess = vi.fn(async opts => {
+    if (opts.command === 'herdr.exe') return proc('{"running":true,"compatible":true,"protocol":20}')
+    throw new Error('launcher disconnected after possible dispatch')
+  })
+  const engine = new HerdrEngine({ command: launcher, cache, runProcess: runner, dataDir: dir, getCommitHash: () => 'aaa' })
+  await engine.preflight()
+  expect(await engine.run({ task, projectPath: dir })).toMatchObject({ recoveryRequired: true })
+  await engine.preflight()
+  expect(runner).toHaveBeenCalledTimes(3)
+})
+
 test.each([
   ['login required', 'auth-missing'],
   ['quota exhausted', 'quota-exhausted'],
   ['model is not supported', 'model-unavailable'],
+  ['network error', 'transient-network'],
+  ['launcher detail '.repeat(20) + 'login required', 'auth-missing'],
 ] as const)('bound failed receipts retain backend disposition and invalidate readiness (%s)', async (detail, failureClass) => {
   const { dir, launcher, cache } = fixture()
   const receipt = contractRunner({ status: 'failed', detail })
@@ -396,7 +411,8 @@ test.each([
   const engine = new HerdrEngine({ command: launcher, cache, runProcess: runner, getCommitHash: () => 'aaa', commitChanges })
   expect((await engine.preflight()).ok).toBe(true)
   const result = await engine.run({ task, projectPath: dir })
-  expect(result).toMatchObject({ ok: false, failureReason: expect.stringContaining(`herdr-${failureClass}`) })
+  expect(result).toMatchObject({ ok: false, recoveryRequired: true, failureReason: expect.stringContaining(`herdr-${failureClass}`) })
+  expect(result.backendRecovery?.redispatchAllowed).toBe(false)
   expect(commitChanges).not.toHaveBeenCalled()
   expect((await engine.preflight()).ok).toBe(false)
   expect(probes).toBe(2)
