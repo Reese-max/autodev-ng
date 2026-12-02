@@ -1,0 +1,170 @@
+[
+  {
+    "runId": 40159560202,
+    "headSha": "2a7f2d1afdf2236b74987e9546a6590f92d1b7c7",
+    "platform": "win32",
+    "conclusion": "success",
+    "shards": [
+      {
+        "number": 1,
+        "artifactId": 12586780990,
+        "receiptSha256": "16f1589dc48d0b45c6551861a8a46d8ce71f6dd95555c2ccc779115e7cb62cc0",
+        "manifestHash": "dc19c52397f7e5c4c26dd7bbf1f9d393c568dcb3652a7098b57b094f105d1329",
+        "rounds": [
+          {
+            "round": 1,
+            "matchingFiles": []
+          },
+          {
+            "round": 2,
+            "matchingFiles": []
+          }
+        ]
+      },
+      {
+        "number": 2,
+        "artifactId": 12585948112,
+        "receiptSha256": "623d72868e188ab2ca2e568f95a671b2bf86fd985c520923a3f7bdfdae5fb271",
+        "manifestHash": "dc19c52397f7e5c4c26dd7bbf1f9d393c568dcb3652a7098b57b094f105d1329",
+        "rounds": [
+          {
+            "round": 1,
+            "matchingFiles": [
+              {
+                "path": "tests/github-repair-followup-diagnostic.test.ts",
+                "status": "passed",
+                "tests": 23,
+                "skipped": 0
+              }
+            ]
+          },
+          {
+            "round": 2,
+            "matchingFiles": [
+              {
+                "path": "tests/github-repair-followup-diagnostic.test.ts",
+                "status": "passed",
+                "tests": 23,
+                "skipped": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "number": 3,
+        "artifactId": 12586586921,
+        "receiptSha256": "d18d6ef101673c4a7d3610b5b72071a2e254e1e74b88e9c95b94074a18c95895",
+        "manifestHash": "dc19c52397f7e5c4c26dd7bbf1f9d393c568dcb3652a7098b57b094f105d1329",
+        "rounds": [
+          {
+            "round": 1,
+            "matchingFiles": [
+              {
+                "path": "tests/github-repair.test.ts",
+                "status": "passed",
+                "tests": 21,
+                "skipped": 0
+              }
+            ]
+          },
+          {
+            "round": 2,
+            "matchingFiles": [
+              {
+                "path": "tests/github-repair.test.ts",
+                "status": "passed",
+                "tests": 21,
+                "skipped": 0
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "runId": 40190586803,
+    "headSha": "24c9254d80bd176e4a4d16a9a35688739365ea7f",
+    "platform": "win32",
+    "conclusion": "success",
+    "shards": [
+      {
+        "number": 1,
+        "artifactId": 12598705634,
+        "receiptSha256": "6e1165905e9b7d4ead5d3f485df5178f8b6f9056c5fcd0423aaa0e43f04972b2",
+        "manifestHash": "d195a8cee440d6b1d0236daa62db56671b1354014568bfc5634c3d31a22a6d69",
+        "rounds": [
+          {
+            "round": 1,
+            "matchingFiles": []
+          },
+          {
+            "round": 2,
+            "matchingFiles": []
+          }
+        ]
+      },
+      {
+        "number": 2,
+        "artifactId": 12597958510,
+        "receiptSha256": "d28ba90c98b1404ac2f30b27c138950aadcac5d82ed17eb0c493088f39d90aab",
+        "manifestHash": "d195a8cee440d6b1d0236daa62db56671b1354014568bfc5634c3d31a22a6d69",
+        "rounds": [
+          {
+            "round": 1,
+            "matchingFiles": [
+              {
+                "path": "tests/github-repair-followup-diagnostic.test.ts",
+                "status": "passed",
+                "tests": 23,
+                "skipped": 0
+              }
+            ]
+          },
+          {
+            "round": 2,
+            "matchingFiles": [
+              {
+                "path": "tests/github-repair-followup-diagnostic.test.ts",
+                "status": "passed",
+                "tests": 23,
+                "skipped": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "number": 3,
+        "artifactId": 12598746466,
+        "receiptSha256": "6c091e2c3a07382c5b3157bebf46a640bd67cbcf0b3ff383123391a3112e393c",
+        "manifestHash": "d195a8cee440d6b1d0236daa62db56671b1354014568bfc5634c3d31a22a6d69",
+        "rounds": [
+          {
+            "round": 1,
+            "matchingFiles": [
+              {
+                "path": "tests/github-repair.test.ts",
+                "status": "passed",
+                "tests": 21,
+                "skipped": 0
+              }
+            ]
+          },
+          {
+            "round": 2,
+            "matchingFiles": [
+              {
+                "path": "tests/github-repair.test.ts",
+                "status": "passed",
+                "tests": 21,
+                "skipped": 0
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]
