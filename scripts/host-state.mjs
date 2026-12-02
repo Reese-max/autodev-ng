@@ -132,7 +132,10 @@ export async function restoreState(from, home, runtime) {
       const dst = join(hostDir, 'data/integrations', i.name)
       if (exists(join(from, 'integrations', i.name))) await copyTree(join(from, 'integrations', i.name), dst, [])
       fs.mkdirSync(dst, { recursive: true }); fs.writeFileSync(join(dst, '.adng.stop'), 'Restored: ownership and receipts require revalidation\n')
-      writeJson(join(hostDir, 'configs/integrations', i.name), { ...i.cfg, enabled: false, sourceConfig: '../project.json', dataDir: `../../data/integrations/${i.name}`, stopFile: `../../data/integrations/${i.name}/.adng.stop` })
+      const restored = { ...i.cfg, enabled: false, sourceConfig: '../project.json', dataDir: `../../data/integrations/${i.name}` }
+      if (typeof restored.owner === 'string') delete restored.stopFile // Owner uses dataDir/.adng.stop.
+      else restored.stopFile = `${restored.dataDir}/.adng.stop`
+      writeJson(join(hostDir, 'configs/integrations', i.name), restored)
     }
     writeJson(join(hostDir, 'data/restore-receipt.json'), { source: from, at: new Date().toISOString(), sourceProject: m.project, requires: ['new credentials', 'project remote and branch', 'path review', 'team claims and integration receipt revalidation', 'exclusive ownership', 'real worker acceptance'] })
     fs.renameSync(staging, home)
