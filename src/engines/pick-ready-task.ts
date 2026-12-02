@@ -62,6 +62,8 @@ export async function pickReadyTask(
       const engineCfg = cfg.engines[engineTag]
       if (!engineCfg) return blockTask({ store, events }, cand, 'engine-not-allowed', `engine-not-allowed：tag [engine:${engineTag}] 不在本專案 engines 白名單，需人工修 tag 或補 config`)
       let engine: Engine
+      if (engineCfg.adapter === 'herdr' && !engineCfg.subscription && !engineCfg.costPerRunUsd)
+        return blockTask({ store, events }, cand, 'engine-not-allowed', 'Herdr requires a positive metered cost estimate because provider cost is unknown')
       try {
         if (cfg.tierMode === 'free-only') assertFreeWorker(engineCfg)
         engine = engines.resolve(engineTag)

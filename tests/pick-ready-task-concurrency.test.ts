@@ -106,3 +106,10 @@ test('未設 engineRotation：不進戰績路由層，直接沿用 defaultEngine
   expect(preflight).toHaveBeenCalledOnce()
   expect(typeof picked === 'object' && 'engineTag' in picked ? picked.engineTag : picked).toBe('qwen')
 })
+
+test('a metered Herdr route cannot use a zero estimate for unknown cost', async () => {
+  const { deps, preflight } = fixture('herdr-zero-cost', null)
+  deps.cfg.engines.qwen = { adapter: 'herdr', costPerRunUsd: 0 }
+  expect(await pickReadyTask(deps, [TASK])).toMatchObject({ kind: 'blocked', reason: 'engine-not-allowed' })
+  expect(preflight).not.toHaveBeenCalled()
+})

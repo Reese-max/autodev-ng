@@ -200,7 +200,6 @@ export class HerdrEngine implements Engine {
     if (r.aborted || job.control?.signal?.aborted) return this.recover(job, expected, cancelledRun(output))
     if (r.timedOut) {
       const classified = classifyHerdrFailure(r)
-      this.invalidatePreflight()
       return this.recover(job, expected, failure(`herdr-${classified.failureClass}：timeout（${classified.advice.reason}）`, output))
     }
     const missingReceiptReason = 'herdr-unsupported：launcher 未回傳結果契約 v1（Start-Herdr-Autopilot.ps1 須支援 -ResultFile 寫回；不再接受 stdout 字串成功）'
@@ -213,7 +212,6 @@ export class HerdrEngine implements Engine {
     }
     if (r.exitCode !== 0) {
       const classified = classifyHerdrFailure(r)
-      this.invalidatePreflight()
       return this.recover(job, expected, failure(`herdr-${classified.failureClass}：herdr-blocked：exit ${r.exitCode}（${classified.advice.reason}） ${cliDiagnostic(r, undefined, [this.sessionName, this.provider]).slice(0, 700)}`, output))
     }
     // 完成終態只信 launcher 寫回的結果契約檔；stdout 是人讀日誌，marker 字串或截斷都不算回執。
@@ -225,10 +223,13 @@ export class HerdrEngine implements Engine {
       return this.recover(job, expected, failure(reason, output))
     }
     if (receipt.result.status === 'failed') {
+      const classified = classifyHerdrFailure({ detail: receipt.result.detail })
       const detail = redactCli(receipt.result.detail ?? 'launcher 回報失敗', { ...process.env }, [this.sessionName, this.provider]).slice(0, 200)
-      const classified = classifyHerdrFailure({ detail })
+      const result = failure(`herdr-${classified.failureClass}：herdr-failed：${detail}（${classified.advice.reason}）`, output)
+      // A correlated v1 failure does not prove the backend stopped. Do not retry or switch providers automatically.
+      if (classified.failureClass !== 'unknown') return this.recover(job, expected, result)
       this.invalidatePreflight()
-      return failure(`herdr-${classified.failureClass}：herdr-failed：${detail}（${classified.advice.reason}）`, output)
+      return result
     }
 
     const agentHead = this.getCommitHash(job.projectPath)
@@ -244,6 +245,7 @@ export class HerdrEngine implements Engine {
   }
 
   private recover(job: Job, expected: HerdrExpectedBinding, result: RunResult, identityMismatch = false): RunResult {
+    this.invalidatePreflight()
     const captured = captureExecutionReadonly(dirname(this.resultsDir), expected.executionId)
     const record = captured.ok ? captured.record : undefined
     let completion: 'done' | 'failed' | undefined
