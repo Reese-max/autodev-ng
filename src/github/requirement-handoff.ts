@@ -54,7 +54,7 @@ export function requirementHandoff(cfg: GithubConfig, state: IssueState, current
       issueTextOrLabelToggleIsApproval: false },
     continuationBlockers: [
       { code: 'trusted-successor-not-approved', scope: 'trust',
-        detail: 'This preview does not approve or queue a successor. The separate authenticated reapprove action requires exact old/new/state hashes, proven stopped executions, clean owned worktrees, no existing PR and complete cumulative budget evidence' },
+        detail: 'The authenticated reapprove action requires a completed requirements-changed retirement for the exact old/new fingerprints, the retired state hash, proven stopped executions, clean owned worktrees, no existing PR and complete cumulative budget evidence' },
       { code: 'trusted-approval-missing', scope: 'trust',
         detail: 'No authenticated allowed-operator receipt has approved this exact old-to-new fingerprint pair' },
       { code: 'backend-stop-unproved', scope: 'runtime',
@@ -68,6 +68,7 @@ export function requirementHandoff(cfg: GithubConfig, state: IssueState, current
       'Keep the saved Issue snapshot, state.json, history, candidate commits and billing evidence; do not delete state or reset attempt counters',
       'Review the exact old/new snapshots and fingerprints with an allowed operator outside Issue text and candidate-controlled files',
       'Confirm the exact old backend stopped, reconcile PR/worktree ownership and obtain complete cumulative budget evidence',
+      'Apply requirements-changed retirement with github reconcile --apply, then regenerate the preview to capture the retired state hash',
       'An allowed authenticated operator may use github reapprove with these exact old/new fingerprints and captured state SHA; unsupported or unproved cases remain manual handoff. Sync, retry and label toggles do not approve changed requirements',
     ],
   }

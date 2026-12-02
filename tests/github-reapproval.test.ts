@@ -39,10 +39,53 @@ function fixture() {
 }
 const approve = (...args: unknown[]) => (reconcile as unknown as { reapproveIssue: (...a: unknown[]) => Promise<any> }).reapproveIssue(...args)
 
+async function reconcilePredecessor(f: ReturnType<typeof fixture>) {
+  const result = await reconcile.reconcileIssue(f.file, 4, { apply: true, reason: 'Retire the previous requirement after review', client: f.client })
+  expect(result).toMatchObject({ applied: true, kind: 'requirements-changed' })
+  if (!('receipt' in result) || !result.receipt) throw new Error('Expected a completed reconciliation receipt')
+  f.before = readFileSync(f.stateFile, 'utf8')
+  f.request.stateSha256 = hash(f.before)
+  return join(f.cfg.dataDir, 'issue-4', result.receipt)
+}
+
+test.each(['absent', 'prepared', 'different reason', 'different successor', 'changed during approval'])(
+  'reapproval refuses a %s retirement receipt without overwriting the cancelled predecessor',
+  async mode => {
+    const f = fixture()
+    if (mode === 'different reason') {
+      f.client.issue = async () => ({ ...f.current, state: 'closed' })
+      const result = await reconcile.reconcileIssue(f.file, 4, { apply: true, reason: 'Retire the closed issue after review', client: f.client })
+      expect(result).toMatchObject({ applied: true, kind: 'issue-closed' })
+      f.before = readFileSync(f.stateFile, 'utf8')
+      f.request.stateSha256 = hash(f.before)
+      f.client.issue = async () => f.current
+    } else if (mode !== 'absent') {
+      const receiptFile = await reconcilePredecessor(f)
+      const receipt = JSON.parse(readFileSync(receiptFile, 'utf8'))
+      if (mode === 'prepared') writeFileSync(receiptFile, JSON.stringify({ ...receipt, phase: 'prepared' }))
+      if (mode === 'different successor') {
+        const third = { ...f.current, body: 'Version three' }
+        f.client.issue = async () => third
+        f.request.newFingerprint = fingerprint(third)
+      }
+      if (mode === 'changed during approval') {
+        let reads = 0
+        f.client.findLinkedPr = async () => {
+          if (++reads === 2) writeFileSync(receiptFile, JSON.stringify({ ...receipt, reason: 'Edited during approval' }))
+          return undefined
+        }
+      }
+    }
+    await expect(approve(f.file, 4, f.request, { client: f.client })).rejects.toThrow(/reconciliation|evidence changed/i)
+    expect(readFileSync(f.stateFile, 'utf8')).toBe(f.before)
+  },
+)
+
 test('trusted exact reapproval creates one durable successor; sync and replay cannot authorize another writer', async () => {
   const f = fixture()
   await syncIssues(f.cfg, f.client)
   expect(readFileSync(f.stateFile, 'utf8')).toBe(f.before)
+  await reconcilePredecessor(f)
   const result = await approve(f.file, 4, f.request, { client: f.client })
   expect(result.alreadyApproved).toBe(false)
   const after = readState(f.cfg, 4)!
@@ -66,7 +109,9 @@ test('requirement-generation billing remains visible alongside original and PR r
 })
 
 test('approved normalized GitHub policy remains bound at runner, direct runtime, checkout and publication entrypoints', async () => {
-  const f = fixture(), accepted = await approve(f.file, 4, f.request, { client: f.client })
+  const f = fixture()
+  await reconcilePredecessor(f)
+  const accepted = await approve(f.file, 4, f.request, { client: f.client })
   f.cfg.verifyCommand = 'node -e "process.exit(0)"'
   writeFileSync(f.file, JSON.stringify(f.cfg))
   const execute = vi.fn(async () => ({ done: false, detail: 'unreachable', attempted: true, terminalBlocked: true }))
@@ -100,6 +145,7 @@ function priorAttempt(f: ReturnType<typeof fixture>) {
 
 test('proven stopped predecessor preserves actual Git candidate, billing and lifetime attempts across restart and ancestry', async () => {
   const f = fixture(), prior = priorAttempt(f), originalDb = readFileSync(join(prior.dataDir, 'run.db'))
+  await reconcilePredecessor(f)
   const result = await approve(f.file, 4, f.request, { client: f.client })
   expect(result.state).toMatchObject({ status: 'queued', runs: 1, requirement: { version: 2, priorRuns: 1 } })
   expect(git(prior.cwd, ['rev-parse', 'HEAD'])).toBe(f.state.commit)
@@ -113,6 +159,7 @@ test('proven stopped predecessor preserves actual Git candidate, billing and lif
   // A later approved requirement extends the chain without refreshing attempt allowance.
   after.status = 'cancelled'; saveState(f.cfg, after)
   const third: Issue = { ...f.current, body: 'Version three' }; f.client.issue = async () => third
+  await reconcilePredecessor(f)
   const request3 = { ...f.request, oldFingerprint: fingerprint(f.current), newFingerprint: fingerprint(third), stateSha256: hash(readFileSync(f.stateFile, 'utf8')), stoppedExecutions: [] }
   const v3 = await approve(f.file, 4, request3, { client: f.client })
   expect(v3.state).toMatchObject({ runs: 1, requirement: { version: 3, priorRuns: 1 } })
@@ -125,6 +172,7 @@ test('proven stopped predecessor preserves actual Git candidate, billing and lif
 
 test.each(['unauthenticated', 'old-fingerprint', 'new-fingerprint', 'state-hash', 'same-requirement', 'no-autofix', 'label-withdrawn', 'closed', 'author', 'existing-pr', 'linked-pr', 'attempt-limit', 'config-disabled', 'pause', 'budget', 'zero-estimate-budget', 'unknown-billing', 'active-backend', 'missing-stop', 'dirty-worktree', 'wrong-origin', 'changed-head', 'issue-drift', 'config-drift', 'source-drift', 'pause-drift'])('reapproval refuses %s without overwriting the old snapshot', async mode => {
   const f = fixture()
+  await reconcilePredecessor(f)
   let observer: ReturnType<typeof createExecutionObservation> | undefined
   if (mode === 'unauthenticated') vi.mocked(github.command).mockImplementation(() => 'other-user')
   if (mode === 'old-fingerprint') f.request.oldFingerprint = 'f'.repeat(64)
