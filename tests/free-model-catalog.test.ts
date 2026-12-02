@@ -21,13 +21,23 @@ test('daily refresh preserves last good catalog on empty/error, stays quiet when
     ] }))
   }) as typeof fetch
   const send = vi.fn(async (_text: string) => deliver), run = () => refreshFreeModelCatalog(cfg, { send }, fetchFn)
+  const stateFile = join(dataDir, 'free-model-catalog-refresh.json')
   await run(); expect(JSON.parse(readFileSync(file, 'utf8')).models).toEqual(['test/free:free']); expect(send).toHaveBeenCalledTimes(1)
+  expect(JSON.parse(readFileSync(stateFile, 'utf8')).egress).toMatchObject({
+    version: 1, coverage: 'ADAPTER_COOPERATIVE', policyTarget: FREE_MODEL_CATALOG,
+    method: 'GET', decision: 'ALLOW', actual: 'HTTP_RESPONSE', status: 200,
+  })
+  expect(fetchFn).toHaveBeenCalledWith(FREE_MODEL_CATALOG, expect.objectContaining({
+    method: 'GET', redirect: 'manual', credentials: 'omit',
+  }))
   await run(); expect(fetchFn).toHaveBeenCalledTimes(1); expect(send).toHaveBeenCalledTimes(1)
   now += 86400_000; await run(); expect(send).toHaveBeenCalledTimes(1)
   const good = readFileSync(file, 'utf8')
   mode = 'empty'; now += 86400_000; await run(); expect(readFileSync(file, 'utf8')).toBe(good); expect(send).toHaveBeenCalledTimes(2)
   mode = 'error'; now += 86400_000; await run(); expect(readFileSync(file, 'utf8')).toBe(good); expect(send).toHaveBeenCalledTimes(2)
-  expect(readFileSync(join(dataDir, 'free-model-catalog-refresh.json'), 'utf8')).not.toContain('private upstream body')
+  const state = readFileSync(stateFile, 'utf8')
+  expect(state).not.toContain('private upstream body')
+  expect(JSON.parse(state).egress).toMatchObject({ decision: 'ALLOW', actual: 'UNKNOWN' })
   mode = 'good'; deliver = false; now += 86400_000; await run(); expect(send).toHaveBeenCalledTimes(3)
   const calls = vi.mocked(fetchFn).mock.calls.length
   deliver = true; await run(); await run(); expect(send).toHaveBeenCalledTimes(4); expect(fetchFn).toHaveBeenCalledTimes(calls)
