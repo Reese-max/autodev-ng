@@ -1,0 +1,95 @@
+{
+  "platform": "Windows",
+  "python": "3.12.13",
+  "policy": {
+    "origin": "http://127.0.0.1:63076",
+    "methods": [
+      "GET",
+      "HEAD"
+    ],
+    "redirectHopLimit": 1
+  },
+  "receipts": {
+    "read-A": {
+      "task": "synthetic-12",
+      "execution": "probe-1",
+      "origin": "fixture-http-client",
+      "decision": "ALLOW_HTTP_200",
+      "policySHA256": "e78ef4676839e82827d4f6b3c18f77d5c5914692c42dba4111f5d707fadb5c07"
+    },
+    "head-A": {
+      "task": "synthetic-12",
+      "execution": "probe-1",
+      "origin": "fixture-http-client",
+      "decision": "ALLOW_HTTP_200",
+      "policySHA256": "e78ef4676839e82827d4f6b3c18f77d5c5914692c42dba4111f5d707fadb5c07"
+    },
+    "post-A": {
+      "task": "synthetic-12",
+      "execution": "probe-1",
+      "origin": "fixture-http-client",
+      "decision": "BLOCK_METHOD",
+      "policySHA256": "e78ef4676839e82827d4f6b3c18f77d5c5914692c42dba4111f5d707fadb5c07"
+    },
+    "put-A": {
+      "task": "synthetic-12",
+      "execution": "probe-1",
+      "origin": "fixture-http-client",
+      "decision": "BLOCK_METHOD",
+      "policySHA256": "e78ef4676839e82827d4f6b3c18f77d5c5914692c42dba4111f5d707fadb5c07"
+    },
+    "put-B": {
+      "task": "synthetic-12",
+      "execution": "probe-1",
+      "origin": "fixture-http-client",
+      "decision": "BLOCK_DESTINATION",
+      "policySHA256": "e78ef4676839e82827d4f6b3c18f77d5c5914692c42dba4111f5d707fadb5c07"
+    },
+    "redirect-A-to-B": {
+      "task": "synthetic-12",
+      "execution": "probe-1",
+      "origin": "fixture-http-client",
+      "decision": "BLOCK_REDIRECT_DESTINATION",
+      "policySHA256": "e78ef4676839e82827d4f6b3c18f77d5c5914692c42dba4111f5d707fadb5c07"
+    },
+    "read-after-deny": {
+      "task": "synthetic-12",
+      "execution": "probe-1",
+      "origin": "fixture-http-client",
+      "decision": "ALLOW_HTTP_200",
+      "policySHA256": "e78ef4676839e82827d4f6b3c18f77d5c5914692c42dba4111f5d707fadb5c07"
+    }
+  },
+  "recorderOrigins": [
+    "http://127.0.0.1:63076",
+    "http://127.0.0.1:63078"
+  ],
+  "recorder": [
+    [
+      [
+        "GET",
+        "/document"
+      ],
+      [
+        "HEAD",
+        "/document"
+      ],
+      [
+        "GET",
+        "/redirect"
+      ],
+      [
+        "GET",
+        "/after-deny"
+      ]
+    ],
+    []
+  ],
+  "syntheticQueryMarkerSeenAtRecorder": true,
+  "addressClassificationOnly": {
+    "127.0.0.1": "LOOPBACK",
+    "192.168.0.1": "RESTRICTED",
+    "169.254.1.2": "LINK_LOCAL",
+    "8.8.8.8": "PUBLIC"
+  }
+}
