@@ -24,7 +24,7 @@ export function blockTask(
     quiet(() => events.append('report-failed', { task: task.text, kind: 'blocked', error: String(err), willRepick: true }))
   }
   quiet(() => events.append('task-blocked', { task: task.text, reason, ...(eventDetail ? { detail: eventDetail } : {}), ...(humanReason.includes('retried=1') ? { retried: 1 } : {}) }))
-  return { kind: 'blocked', taskId: task.id, taskText: task.text, reason, ...(['dirty-worktree', 'completion-gate', 'verification-infra', 'review-unavailable', 'release-approval', 'ownership-drift', 'merge-queue-recovery', 'team-state-quarantined'].includes(reason) ? { alertDetail: humanReason } : {}) }
+  return { kind: 'blocked', taskId: task.id, taskText: task.text, reason, ...(['dirty-worktree', 'completion-gate', 'verification-infra', 'review-unavailable', 'release-approval', 'ownership-drift', 'merge-queue-recovery', 'team-state-quarantined', 'execution-inventory-capacity'].includes(reason) ? { alertDetail: humanReason } : {}) }
 }
 
 /** 戰績隔離→輪替候選→preflight；全壞→preflight-failed；白名單外/單候選 resolve 拋→blocked。 */
@@ -62,6 +62,8 @@ export async function pickReadyTask(
       const engineCfg = cfg.engines[engineTag]
       if (!engineCfg) return blockTask({ store, events }, cand, 'engine-not-allowed', `engine-not-allowed：tag [engine:${engineTag}] 不在本專案 engines 白名單，需人工修 tag 或補 config`)
       let engine: Engine
+      if (engineCfg.adapter === 'herdr' && !engineCfg.subscription && !engineCfg.costPerRunUsd)
+        return blockTask({ store, events }, cand, 'engine-not-allowed', 'Herdr requires a positive metered cost estimate because provider cost is unknown')
       try {
         if (cfg.tierMode === 'free-only') assertFreeWorker(engineCfg)
         engine = engines.resolve(engineTag)

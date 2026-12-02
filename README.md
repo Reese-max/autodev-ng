@@ -20,11 +20,13 @@
 | `src/*.ts` | kernel：backlog、排程、daemon、SQLite 成本帳、事件、鎖與 worktree；頂層總量 ≤2250 行 |
 | `src/cli/` | CLI 分派、設定解析、相依組裝與各子指令；`src/cli.ts` 保留入口與相容匯出 |
 | `src/engines/` | 引擎 adapter／路由、驗證、ownership、團隊協調、merge queue、證據鏈與通知 |
+| `src/conductor/` | Conductor/Worker 協議：Task Envelope、任務分解、驗證閘、retry/escalate、`.autodev` checkpoint 與 task ledger（見 `docs/conductor-worker-protocol.md`） |
 | `src/autopilot/` | GOAL 解析、規劃、執行、評估、問題帳本與持續迴圈 |
 | `src/learn/` | 教訓儲存、失敗反思與派工提示注入 |
 | `src/bot/`、`web/` | Discord 與本機 Web 控制台；共用查詢／控制 handler |
 | `src/supervisor/`、`src/guardian/` | daemon 健康探測、保活，以及事故診斷與修復 |
 | `src/github/` | GitHub Issue 同步、執行與受設定控制的修復分支／草稿 PR 發布 |
+| `src/backends/` | 可插拔長時程執行後端（`ExecutionBackend`）；首個 adapter `long-horizon`（Manager→Executor→Auditor，見 [docs/long-horizon.md](docs/long-horizon.md)） |
 | `configs/`、`scripts/` | 各專案設定、Windows 啟動／排程腳本與檢查工具 |
 | `tests/`、`docs/` | 回歸測試、規格、維運說明與歷史驗收紀錄 |
 
@@ -86,6 +88,34 @@ npm 12 會依 `package.json` 的 `allowScripts` 決定是否執行相依套件�
 
 ### 1. 準備 config（JSON，現有設定見 `configs/autodev-self.json`）
 
+#### 🚀 最小起步配置（複製即用，零 provider、零金鑰）
+
+第一次使用者只需這份最小配置即可在本機跑通 `status` 與 `run-once`，**不需要任何 API 金鑰、外部服務或雲端帳號**：
+
+```json
+{
+  "projectPath": "./my-project",
+  "backlogFile": "./my-project/BACKLOG.md",
+  "dataDir": "./data",
+  "engines": { "mock": { "adapter": "mock" } },
+  "defaultEngine": "mock"
+}
+```
+
+存為 `config.json`，接著建立專案與空 backlog：
+
+```powershell
+npm run build
+node -e "const fs=require('node:fs'); fs.mkdirSync('my-project',{recursive:true}); fs.writeFileSync('my-project/BACKLOG.md','')"
+git -C my-project init -q && git -C my-project add BACKLOG.md && git -C my-project -c user.name=demo -c user.email=demo@example.invalid commit -qm "init"
+node dist/cli.js status --config config.json       # 預期 exit 0
+node dist/cli.js run-once --config config.json     # 預期 CycleResult: idle、exit 0
+```
+
+> **關鍵點**：`engine: "mock"` / `adapter: "mock"` 完全在本機運行，**不呼叫任何 LLM provider、不發送通知、不產生費用**。驗證 CLI、排程、worktree 機制是否正常後，再依下方「完整配置欄位」逐步加入真實引擎與憑證。
+
+---
+
 `configs/` 內含本機部署路徑，使用前須核對。相對路徑以設定檔所在目錄解析；模式變體放在 `configs/modes/`，整合設定放在 `configs/integrations/`，避免被 fleet supervisor 當成另一個專案。
 
 現有六份設定以本 checkout 與相鄰專案目錄解析路徑；缺少原 backlog 的專案使用 `data/<project>/BACKLOG.md`。模式範本須先複製到 `configs/autodev-self.json`，再由該位置解析相對路徑。Windows 啟動／排程腳本會從自身位置找到 repo；不再依賴固定磁碟路徑。
@@ -117,26 +147,6 @@ npm 12 會依 `package.json` 的 `allowScripts` 決定是否執行相依套件�
   "botGuildId": "<Discord guild id>"
 }
 ```
-
-若要先走一條不含 provider 的安全本機起步路徑，請先在 `autodev-ng` checkout 根目錄建置 CLI；以下步驟會先保存已建置 CLI 的絕對路徑，再建立並切入一個新的 task-owned 目錄。步驟會明確建立 synthetic project、Git repository 與空的 `BACKLOG.md`：
-
-```powershell
-npm run build
-$adngCli = (Resolve-Path (Join-Path (Get-Location) 'dist/cli.js')).Path
-$taskRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('adng-onboarding-' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $taskRoot | Out-Null
-Push-Location $taskRoot
-node -e "const fs=require('node:fs'); fs.writeFileSync('config.json', JSON.stringify({projectPath:'./project', backlogFile:'./project/BACKLOG.md', dataDir:'./data', engine:'mock'}, null, 2)+'\n')"
-node -e "const fs=require('node:fs'); fs.mkdirSync('project',{recursive:true}); fs.writeFileSync('project/BACKLOG.md','')"
-git -C project init -q
-git -C project add BACKLOG.md
-git -C project -c user.name=synthetic -c user.email=synthetic@example.invalid commit -qm "synthetic empty backlog"
-& node $adngCli status --config config.json       # 預期 exit 0
-& node $adngCli run-once --config config.json     # 預期 CycleResult: idle、exit 0
-Pop-Location
-```
-
-第一次 `status`／`run-once` 會在本機建立 `data/` 下的狀態資料；`engine: "mock"` 不會呼叫 provider 或通知。若要接入實際專案，請回到上面的完整 config 欄位與憑證引用規則。
 
 選配欄位說明：
 - `judgeApiKey`：以 `{env:JUDGE_API_KEY}` 引用啟動程序的環境變數；不要將真實金鑰寫進版控。
@@ -172,6 +182,11 @@ node dist/cli.js notify-test --config <path>   # Discord 告警通道送達自�
 node dist/cli.js supervise --configs-dir configs                         # 相容模式：保活後 inline Guardian
 node dist/cli.js supervise --configs-dir configs --guardian off          # 只跑 supervisor（建議獨立排程）
 node dist/cli.js supervise --configs-dir configs --guardian only         # 獨立 Guardian 排程；仍先做一次安全探測
+
+# 長時程執行後端（issue #55，Manager→Executor→Auditor→checkpoint→resume）
+node dist/cli.js run start --config <path> --goal "<bounded goal>"        # 或 --goal-file / --github-config+--issue
+node dist/cli.js run resume|status|interrupt|approve|evidence --config <path> --id <runId>
+node dist/cli.js run metrics --config <path>                              # 跨 run 彙總，供 A/B 比較
 ```
 
 Guardian 不啟動 subagent，也不另設專案任務總時間／成本上限；Codex 完全無輸出進度 30 分鐘才由 idle watchdog 精準終止。相同事故以 supervisor 狀態與位元組事件游標去重，`failed`／`needs_attention`／卡死會送 Discord 告警；LLM 使用隔離 `CODEX_HOME` 與 `workspace-only` 權限，只能修改工作區檔案，Git 提交、重啟與驗收由宿主執行。每次決策、token、耗時與獨立驗收證據寫入各專案 `<dataDir>/guardian-runs.jsonl`，跨專案租約與輸出 schema 位於 `data/guardian/`。
@@ -185,6 +200,26 @@ pwsh -NoProfile -File scripts/herdr-fleet-console.ps1
 ```
 
 Herdr adapter 只在任務明確標成 `[engine:herdr]` 時使用；`engines.herdr.command` 必須指向 `Start-Herdr-Autopilot.ps1`，並設定 `costPerRunUsd`。可選的 `engines.herdr.provider` 為 `Codex` 或 `Pi`，未設仍走 Codex；Pi 必須先有可用模型／provider。AutoDev 仍擁有 worktree、提交與最終驗收。
+
+完成回執採結果契約 v1（issue #32）：派工時帶 `-RequestId`（綁定 task＋base commit＋`executionId`）、`-ExecutionId` 與 `-ResultFile <path>`；launcher 必須在終態把 `{"schemaVersion":1,"requestId","executionId","repo","taskId","baseCommit","server","session","pane","status":"done"|"failed"}` 寫入該檔。宿主送件前先把預期綁定存到 `dataDir/herdr/<requestId>.expected.json`，回讀時逐欄位核對——缺檔、壞 JSON、欄位不符或 schemaVersion≠1 一律拒收（`herdr-unsupported`/`herdr-result-invalid`/`herdr-result-mismatch`），不做宿主提交。stdout 只作人讀日誌，marker 字串不再是成功證據（長輸出截斷也不影響終態判定）。不支援 `-ResultFile` 的舊 launcher 會得到明確 unsupported，需更新 launcher。
+
+派工與唯讀 inspection 共用一般檔案防護：拒收符號連結、非一般檔案、超限檔案及開檔後路徑身分不符的回執。派工時無法安全讀取回執亦回報 `herdr-result-invalid` 並要求 recovery，不洩露檔案系統診斷、不提交或自動重送 prompt。`tests/herdr-receipt-channel.test.ts` 以 metadata fixture 驗證連結拒收，另透過真正的 Node 子程序與 `runProcess` 驗證雙流超限、跨寫入 UTF-8 和獨立終態檔；這些是離線產品回歸，不是真實 Herdr launcher canary。
+
+唯讀重查既有工作：`adng execution inspect-herdr --config <path> --id <executionId> [--request-id <requestId>]`。
+此入口只讀取既有 host execution snapshot、唯一匹配的 host expected record 與有界 v1 result；不派工、不清除或重寫回執、不建立 inventory lock、不遷移／封存／取消、不提交或驗收成果。`--request-id` 只是核對 selector，不能指定任意 expected/result 檔案或自稱 repo／base／session 身分。沒有 snapshot 的 bounded 工作會回 `untracked`，多個候選或查核期間 snapshot／expected selection 改變則拒絕採信。`execution get/list` 保留既有 inventory 行為，並非這個嚴格零寫入入口。
+`correlated-v1-done`／`correlated-v1-failed` 的 exit0 **只代表讀到關聯相符的觀察**（包含失敗終態），不是任務成功或交付；其他狀態 exit2。每次輸出都明示 `trustedTerminal:false`、`trustedServerPaneOccupant:"UNVERIFIED"`、`deadlineOrExpiry:"UNVERIFIED"`、`deliveryVerified:false`。result digest 取自 strict checker 實際解析的同一份 bytes，屬單次時間點證據；之後的矛盾回執不會因此得到可信終態保證。舊 `issuedAt` 不被臆測成過期。真實 launcher 版本／server 與 pane occupant／明確 deadline 契約和另外授權的 Windows canary 仍待驗證。
+
+恢復決策（issue #33）：`adng execution reconcile-herdr --config <path> --id <executionId> [--request-id <requestId>]` 沿用上述唯讀關聯查核，回傳 `recovery.state`、`reason` 與 `nextAction`；仍需人工核對，固定 exit2，不送 prompt、提交、清鎖或更動 PR。每個 execution 派工前以 exclusive create 保存 `dataDir/herdr/dispatch/<sha256(executionId)>.json`；重入、控制端重啟或 HEAD 改變都不能再派同一 execution，也不會刪掉原 expected／result。timeout、非零 exit、取消與 transport 例外維持 `recoveryRequired`；原 attempt／成本寫入既有 RunDb，team claim、worktree、Issue blocked 狀態及原始驗收保留。waiting-human 理由保存於 execution receipt，沿用 Guardian／daemon 的既有通知去重與冷卻。未提供穩定 executionId 的直呼不具跨呼叫身分保證。
+
+| 恢復狀態 | 下一步 | 自動操作邊界 |
+| --- | --- | --- |
+| `observing` | `observe-same-request`：持續讀取同一 execution／request | 靜默與經過時間不觸發停止或重送 |
+| `waiting-human` | `human-response-required`：人工檢查登入、權限或問題 | 不自動回覆、Enter 或同意 |
+| `validation-required` | `verify-existing-result`：核對既有 SHA／驗收及 publication recovery | v1 回執不證明後端停止，不自動重寫／重建 PR |
+| `unknown` | `manual-recovery` 或 `preserve-partial-and-review` | 無可信 server 啟動／occupant／停止證據時維持隔離 |
+
+能力盤點、五組離線故障證據與另行授權的 Windows 實測表見 [Herdr recovery 驗收](docs/verification/herdr-recovery-33.md)。
+Herdr 的 `Engine.run` 首次呼叫才派工；宿主未產生新 commit 也會轉入恢復隔離。後續重查使用上述唯讀入口，不透過 no-commit nudge 重送 prompt。
 
 ### 4. Discord bot（可選）
 
@@ -214,8 +249,23 @@ node web/server.mjs --config <path>
 | 加任務 | 直接編輯 backlog 檔 | `/task <文字>` | POST `/api/task` |
 | 靜音告警 | — | `/silence <分鐘>` | POST `/api/silence` |
 | 問 LLM | — | `/ask <問題>` | — |
+| 執行控制 | `adng execution steer\|enqueue\|controls` | `/steer <id> <指示>` `/enqueue <id> <指示>` `/controls` | — |
 | GOAL 自主迴圈 | `node dist/autopilot/run.js --config <path>`（前景） | `/goal set\|run\|status\|stop` | Goal 面板 + set/run/stop 按鈕 |
 | 告警自檢 | `notify-test` | — | — |
+
+### 執行控制（Issue #11）
+
+`/steer` 與 `/enqueue` 針對**正在跑的 exact execution**（`/status`、`/controls` 或 `adng execution list` 會列出 `taskId/executionId`）送 target-bound 控制信封，不是自由漂移的聊天文字：
+
+- **STEER**＝送到執行中的回合：隔離 fleet `CODEX_HOME` 的 observed Codex 使用原生 app-server，綁定 native thread/turn，等待工具完成，再以 matching `turn/steer` acknowledgement 記 `STEERED`。不支援的 adapter、共用登入或自訂 exec transport 回 `UNSUPPORTED`；啟動前及權限讀回失敗時也不宣稱支援。回合已結束但執行仍活著且支援 queue 時，明確轉為 `TOO_LATE_QUEUED`（收據記錄，非 silent fallback）。
+- **QUEUE**＝不打斷當前回合，排入同一 execution 的下一個安全回合邊界（`executionMode=observed/supervised` 才有快照可綁定目標）；派工前先記 `CLAIMED`，回合完成後記 `DELIVERED`。派工中的信封不因 TTL 過期變成未送達；`DELIVERY_UNKNOWN` 表示已派工但欠缺確認，應先核對執行結果與收據，勿直接重送。
+- 每個信封有 TTL、單行/長度/`<!-- -->`/`adng:` 註記注入防線、重放拒絕；目標不存在/已終結/宿主死亡→`REJECTED_STALE_TARGET` 或 sweep 結案 `STALE`/`NOT_DELIVERED`——daemon 重啟後舊 execution 的信封**絕不**投給新 execution。
+- 每次狀態轉移（受理/預留/送達/結案）在 `dataDir/controls/receipts/` 寫一份 sha256 收據。只有 matching `commitId` 的信封已落地、且無未完成交易時，收據才代表已提交狀態；I/O 失敗留下的交易會阻止投遞，重啟不會自動執行曾回報失敗的指示。`adng execution controls` 或 `/controls` 可查狀態及交易錯誤；請保留故障紀錄供人工核對。
+- 原生送達回覆不符、斷線、已派工但宿主消失及未確認的 QUEUE 回合記 `DELIVERY_UNKNOWN`，不自動重送；存在 claimed／未確認指示時阻擋候選證據。已確認指示的 request／delivery 收據雜湊會連入候選證據，再由既有 merge receipt 綁定最終 commit。STEER 不使用 process signal，也不改變 pause、成本、issue lock、驗證與合併核可。
+- QUEUE 多回合沿用首回合的 base commit 檢查完整修改範圍；候選待審、重新啟動或 rebase 後恢復審查時，保留原 `controlExecutionId` 與控制收據來源鏈。舊待審紀錄若缺來源 ID 卻有已派工控制訊息，會保留候選並拒絕合併，待人工核對。
+- `/status` 與 `/monitor` 顯示完整 execution ID，請將它原樣貼入控制指令。已 degraded、正在取消或未知狀態的目標會立即拒收；控制紀錄已滿或有未完成交易時亦拒收。
+
+真實 Codex／CLI、FIFO、重啟及 commit lineage 證據見 [Issue #11 驗收](docs/verification/issue-11-2026-10-16.md)。成功範圍為 WSL 的隔離 observed transport；正式 team 路徑在同一 ownership claim 下，先核對有效租約並原子保留追加派工的成本與每日 attempt 額度，再呼叫 worker。
 
 ## 鐵律摘要
 

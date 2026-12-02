@@ -4,12 +4,14 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import Database from 'better-sqlite3'
+import { OwnerConfigSchema } from '../src/github/owner.js'
 // @ts-expect-error operator scripts intentionally expose plain JavaScript
 import { initHost, loadHost, doctor, health, assertIdleData, writeJson, inside, switchRuntime, handoffStatus, pauseForHandoff } from '../scripts/host.mjs'
 // @ts-expect-error operator scripts intentionally expose plain JavaScript
 import { backupState, restoreState } from '../scripts/host-state.mjs'
 // @ts-expect-error operator scripts intentionally expose plain JavaScript
 import { checkHeartbeat } from '../scripts/check-host-heartbeat.mjs'
+import { RUNTIME_BUILT } from './helpers/runtime-build.js'
 // @ts-expect-error operator scripts intentionally expose plain JavaScript
 import { publishSnapshot } from '../scripts/memory-snapshot.mjs'
 
@@ -22,7 +24,7 @@ function fixture() {
   const home = join(root, 'host home'); initHost(home, project)
   return { root, home, project, git, config: join(home, 'configs/project.json') }
 }
-test('new host is paused, does not modify the project, and refuses overwrite', async () => {
+test.skipIf(!RUNTIME_BUILT)('new host is paused, does not modify the project, and refuses overwrite', async () => {
   const f = fixture()
   expect(f.git('status', '--porcelain').toString()).toBe('')
   expect(fs.existsSync(join(f.home, 'configs/.adng.stop'))).toBe(true)
@@ -36,7 +38,7 @@ test('new host is paused, does not modify the project, and refuses overwrite', a
   const pid = join(f.home, 'data/pid.json'); writeJson(pid, { pid: process.pid })
   expect(() => assertIdleData(join(f.home, 'data'))).toThrow('alive')
 }, 60_000)
-test('backup/restore preserves SQLite and issue evidence, rejects corruption and remains paused', async () => {
+test.skipIf(!RUNTIME_BUILT)('backup/restore preserves SQLite and issue evidence, rejects corruption and remains paused', async () => {
   const f = fixture(), data = join(f.home, 'data/project')
   fs.mkdirSync(data)
   const db = new Database(join(data, 'run.db')); db.exec("CREATE TABLE proof (runs INTEGER); INSERT INTO proof VALUES (7)"); db.close()
@@ -46,6 +48,13 @@ test('backup/restore preserves SQLite and issue evidence, rejects corruption and
   fs.writeFileSync(join(iData, '.adng.stop'), 'preserve original pause reason')
   writeJson(join(iData, 'state.json'), { issue: 7, runs: 1, status: 'published' })
   writeJson(join(f.home, 'configs/integrations/github.json'), { sourceConfig: '../project.json', dataDir: '../../data/integration', repo: 'fixture/repo', enabled: true })
+  const ownerData = join(f.home, 'data/owner')
+  fs.mkdirSync(ownerData)
+  fs.writeFileSync(join(ownerData, '.adng.stop'), 'Owner paused')
+  writeJson(join(f.home, 'configs/integrations/owner.json'), {
+    owner: 'fixture', authors: ['fixture'], sourceConfig: '../project.json',
+    dataDir: '../../data/owner', engine: 'writer', enabled: true,
+  })
   const backup = join(f.root, 'snapshot')
   expect((await backupState(f.config, backup)).gate).toBe('HOST_BACKUP_PASS')
   expect(fs.existsSync(join(backup, 'data/auth.json'))).toBe(false)
@@ -56,6 +65,9 @@ test('backup/restore preserves SQLite and issue evidence, rejects corruption and
   expect(JSON.parse(fs.readFileSync(join(restoredHome, 'configs/integrations/github.json'), 'utf8')).enabled).toBe(false)
   expect(JSON.parse(fs.readFileSync(join(restoredHome, 'data/integrations/github.json/state.json'), 'utf8')).runs).toBe(1)
   expect(fs.existsSync(join(restoredHome, 'configs/.adng.stop'))).toBe(true)
+  const restoredOwner = JSON.parse(fs.readFileSync(join(restoredHome, 'configs/integrations/owner.json'), 'utf8'))
+  expect(OwnerConfigSchema.parse(restoredOwner)).toMatchObject({ enabled: false, dataDir: '../../data/integrations/owner.json' })
+  expect(fs.existsSync(join(restoredHome, 'data/integrations/owner.json/.adng.stop'))).toBe(true)
   fs.appendFileSync(join(backup, 'BACKLOG.md'), 'tampered')
   await expect(restoreState(backup, join(f.root, 'bad'), loadHost(f.home).runtime)).rejects.toThrow('checksum')
   expect(fs.existsSync(join(f.root, 'bad'))).toBe(false)
@@ -82,7 +94,7 @@ test('failed backup push cannot advance success stamp; successful retry advances
   expect(fs.readFileSync(stamp, 'utf8')).toBe('today')
 })
 
-test('runtime switch requires a matching release gate and idle services, retaining a rollback target', () => {
+test.skipIf(!RUNTIME_BUILT)('runtime switch requires a matching release gate and idle services, retaining a rollback target', () => {
   const f = fixture(), next = join(f.root, 'next')
   fs.mkdirSync(next); fs.mkdirSync(join(next, 'dist'))
   fs.writeFileSync(join(next, 'dist/cli.js'), 'console.log("adng fixture")')
@@ -101,7 +113,7 @@ test('runtime switch requires a matching release gate and idle services, retaini
   expect(loadHost(f.home).previous.runtime).toBe(original)
 })
 
-test('backup rejects inline credentials and missing pause without creating a snapshot', async () => {
+test.skipIf(!RUNTIME_BUILT)('backup rejects inline credentials and missing pause without creating a snapshot', async () => {
   const f = fixture(), cfg = JSON.parse(fs.readFileSync(f.config, 'utf8')), out = join(f.root, 'backup')
   writeJson(f.config, { ...cfg, judgeApiKey: 'fixture-credential' })
   await expect(backupState(f.config, out)).rejects.toThrow('secret references')
@@ -110,7 +122,7 @@ test('backup rejects inline credentials and missing pause without creating a sna
   await expect(backupState(f.config, out)).rejects.toThrow('Pause')
 })
 
-test('state inventory access errors abort backup instead of treating the directory as missing', async () => {
+test.skipIf(!RUNTIME_BUILT)('state inventory access errors abort backup instead of treating the directory as missing', async () => {
   const f = fixture(), data = join(f.home, 'data/project'), out = join(f.root, 'backup')
   const original = fs.lstatSync
   const spy = vi.spyOn(fs, 'lstatSync').mockImplementation(((file: fs.PathLike, ...args: unknown[]) => {
@@ -121,7 +133,7 @@ test('state inventory access errors abort backup instead of treating the directo
   finally { spy.mockRestore() }
 })
 
-test('project handoff pauses only matching sources, keeps existing reasons and reports active/dirty state', async () => {
+test.skipIf(!RUNTIME_BUILT)('project handoff pauses only matching sources, keeps existing reasons and reports active/dirty state', async () => {
   const f = fixture(), cfg = JSON.parse(fs.readFileSync(f.config, 'utf8')), base = join(f.home, 'configs')
   try {
     fs.unlinkSync(join(base, '.adng.stop'))
@@ -147,7 +159,7 @@ test('project handoff pauses only matching sources, keeps existing reasons and r
   } finally { fs.rmSync(f.root, { recursive: true, force: true }) }
 })
 
-test('restore supports long Windows tracked paths with only repository-local Git configuration', async () => {
+test.skipIf(!RUNTIME_BUILT)('restore supports long Windows tracked paths with only repository-local Git configuration', async () => {
   const f = fixture()
   try {
     const backup = join(f.root, 'snapshot'), destination = join(f.root, 'restored'), name = `${'long-'.repeat(32)}file.txt`

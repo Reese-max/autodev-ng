@@ -4,9 +4,11 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import type { Config } from '../types.js'
 import { FREE_MODEL_CATALOG, freeModelId, zeroPricing } from './free-model-policy.js'
+import { EgressReceiptSchema, requestPublicRead, type EgressReceipt } from './egress-http.js'
 import { isSilenced } from '../bot/silence.js'
 
-const State = z.object({ day: z.string(), failed: z.boolean(), notice: z.string().optional(), message: z.string().optional(), notified: z.boolean() })
+const State = z.object({ day: z.string(), failed: z.boolean(), notice: z.string().optional(), message: z.string().optional(),
+  notified: z.boolean(), egress: EgressReceiptSchema.optional() })
 const Snapshot = z.object({ checkedAt: z.string().datetime(), models: z.array(z.string()).min(1) })
 function save(file: string, data: unknown): void {
   const tmp = `${file}.${randomUUID()}.tmp`
@@ -23,10 +25,13 @@ export async function refreshFreeModelCatalog(cfg: Pick<Config, 'tierMode' | 'da
   let state = existsSync(stateFile) ? State.parse(JSON.parse(readFileSync(stateFile, 'utf8'))) : undefined
   if (state?.day !== day) {
     let notice: string | undefined, message: string | undefined, failed = false
+    let egress: EgressReceipt | undefined
     try {
       const previous = existsSync(file) ? Snapshot.parse(JSON.parse(readFileSync(file, 'utf8'))) : undefined
-      const response = await fetchFn(FREE_MODEL_CATALOG, { redirect: 'error', signal: AbortSignal.timeout(15_000) })
-      if (!response.ok) throw new Error('Catalog unavailable')
+      const { receipt, response } = await requestPublicRead(FREE_MODEL_CATALOG,
+        { version: 1, method: 'GET', destination: FREE_MODEL_CATALOG }, AbortSignal.timeout(15_000), fetchFn)
+      egress = receipt
+      if (!response?.ok) throw new Error('Catalog unavailable')
       const catalog = z.object({ data: z.array(z.object({ id: z.string(), pricing: z.unknown() })) }).parse(await response.json())
       const models = [...new Set(catalog.data.filter(entry => {
         try { return freeModelId(entry.id) === entry.id && zeroPricing(entry.pricing) } catch { return false }
@@ -42,7 +47,7 @@ export async function refreshFreeModelCatalog(cfg: Pick<Config, 'tierMode' | 'da
       failed = true; notice = 'failed'; message = '免費模型清單掃描失敗，保留最後成功的清單與原候補設定；實際呼叫仍須通過即時價格檢查。'
     }
     if (!notice && state?.message && !state.notified && !state.failed) { notice = state.notice; message = state.message }
-    state = { day, failed, notice, message, notified: Boolean(notice && state?.notice === notice && state.notified) }
+    state = { day, failed, notice, message, notified: Boolean(notice && state?.notice === notice && state.notified), egress }
     save(stateFile, state)
   }
   if (state?.message && !state.notified && !isSilenced(cfg.dataDir)) {
