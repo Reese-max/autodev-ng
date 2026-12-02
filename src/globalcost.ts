@@ -57,7 +57,8 @@ export function globalCostReport(cfgPath: string, nowIso: string, extraScopes: E
         }
         const columns = db.prepare('PRAGMA table_info(attempts)').all() as { name: string }[]
         const hasSnapshot = columns.some(c => c.name.toLowerCase() === 'accounting_json')
-        const rows = db.prepare(`SELECT engine, cost_usd, ${hasSnapshot ? 'accounting_json AS accounting_json' : 'NULL AS accounting_json'} FROM attempts WHERE ts >= ? AND ts < ?`).all(range.startIso, range.endIso) as { engine: string; cost_usd: number; accounting_json: string | null }[]
+        const engine = columns.some(c => c.name.toLowerCase() === 'engine') ? 'engine AS engine' : "'' AS engine"
+        const rows = db.prepare(`SELECT ${engine}, cost_usd, ${hasSnapshot ? 'accounting_json AS accounting_json' : 'NULL AS accounting_json'} FROM attempts WHERE ts >= ? AND ts < ?`).all(range.startIso, range.endIso) as { engine: string; cost_usd: number; accounting_json: string | null }[]
         const checked = rows.map(row => ({ row, a: row.accounting_json === null ? null : accountingProjection.parse(JSON.parse(row.accounting_json)) }))
         for (const { row, a } of checked) {
           if (!Number.isFinite(row.cost_usd) || row.cost_usd < 0) { fail(label, 'invalid recorded cost'); break }
