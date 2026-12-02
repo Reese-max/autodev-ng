@@ -24,6 +24,8 @@ import { hasPendingReview, reviewRetryDelay } from '../engines/pending-review.js
 import { assertHerdrGithubAdmission } from './herdr-admission.js'
 export { HERDR_GITHUB_ADMISSION_BLOCKED } from './herdr-admission.js'
 
+class HerdrAdmissionBlocked extends Error {}
+
 export const git = (cwd: string, args: string[]): string => command('git', ['-c', `safe.directory=${cwd.replace(/\\/g, '/')}`, ...args], cwd)
 export const checkoutDir = (cfg: GithubConfig, state: IssueState): string => join(runDir(cfg, state), 'repo')
 export function issueTask(state: IssueState): string {
@@ -45,7 +47,12 @@ export function runtimeConfig(cfg: GithubConfig, state: IssueState, sourceBytes?
   if (cfg.verifyCommand) source.verifyCommand = cfg.verifyCommand
   else if (cfg.template) source.verifyCommand = detectVerification(checkoutDir(cfg, state))
   const engine = source.engines[cfg.engine]
-  if (engine?.adapter === 'herdr') assertHerdrGithubAdmission(cfg, source, capturedSource, state.issue)
+  if (engine?.adapter === 'herdr') {
+    try { assertHerdrGithubAdmission(cfg, source, capturedSource, state.issue) }
+    catch (error) {
+      throw new HerdrAdmissionBlocked(error instanceof Error ? error.message : String(error), { cause: error })
+    }
+  }
   if (!engine || engine.adapter === 'mock') throw new Error('GitHub runner requires an explicitly selected regular engine')
   assertExecutionMode(engine)
   if (engine.timeoutMs === 0 && engine.executionMode !== 'supervised') throw new Error('GitHub runner requires a bounded engine wall timeout or accepted supervised execution')
@@ -104,7 +111,13 @@ export async function executeIssue(cfg: GithubConfig, state: IssueState, assembl
   }
   prepareCheckout(cfg, state)
   const sourceBytes = readFileSync(cfg.sourceConfig)
-  const runtime = runtimeConfig(cfg, state, sourceBytes)
+  let runtime: ReturnType<typeof runtimeConfig>
+  try { runtime = runtimeConfig(cfg, state, sourceBytes) }
+  catch (error) {
+    if (!(error instanceof HerdrAdmissionBlocked)) throw error
+    return { done: false, detail: error.message, attempted: false, startState: 'not-started',
+      terminalBlocked: true, controlReason: 'preflight-failed' }
+  }
   assertQualityContract(cfg.quality, runtime.projectPath)
   const worker = cfg.repair && !resumingReview ? makeEngineRegistry(runtime).resolve(cfg.engine) : undefined
   if (worker) {
