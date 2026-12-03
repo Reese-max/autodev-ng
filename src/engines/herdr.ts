@@ -227,9 +227,7 @@ export class HerdrEngine implements Engine {
       const detail = redactCli(receipt.result.detail ?? 'launcher 回報失敗', { ...process.env }, [this.sessionName, this.provider]).slice(0, 200)
       const result = failure(`herdr-${classified.failureClass}：herdr-failed：${detail}（${classified.advice.reason}）`, output)
       // A correlated v1 failure does not prove the backend stopped. Do not retry or switch providers automatically.
-      if (classified.failureClass !== 'unknown') return this.recover(job, expected, result)
-      this.invalidatePreflight()
-      return result
+      return this.recover(job, expected, result)
     }
 
     const agentHead = this.getCommitHash(job.projectPath)

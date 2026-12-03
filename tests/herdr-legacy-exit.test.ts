@@ -59,7 +59,7 @@ const cases: Array<{
   { name: 'timeout takes precedence over legacy diagnosis', exitCode: 1, timedOut: true, stderr: diagnostic('ExecutionId'), want: 'timeout' },
   { name: 'cancel takes precedence over legacy diagnosis', exitCode: 1, aborted: true, stderr: diagnostic('ExecutionId'), want: 'cancel-requested' },
   { name: 'valid exit 0 still succeeds', exitCode: 0, receipt: 'valid', want: 'ok', commit: true, recovery: false },
-  { name: 'bound failed exit 0 stays terminal', exitCode: 0, receipt: 'failed', want: 'herdr-failed', recovery: false },
+  { name: 'bound failed exit 0 without backend stop evidence requires recovery', exitCode: 0, receipt: 'failed', want: 'herdr-failed' },
   { name: 'nonzero bound failed receipt remains blocked', exitCode: 1, receipt: 'failed', want: 'herdr-blocked' },
 ]
 for (const c of cases) test(c.name, async () => {

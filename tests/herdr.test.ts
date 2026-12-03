@@ -165,7 +165,7 @@ test('Herdr 自行 commit 時 fail-closed，不做第二次宿主提交', async 
   expect(commit).not.toHaveBeenCalled()
 })
 
-test('bound failed 契約＝已核對的失敗終態：不提交但不要求 recovery', async () => {
+test('已綁定的 failed 回執缺少後端停止證據，保留現場且不提交', async () => {
   const { dir, launcher, cache } = fixture()
   const commit = vi.fn(() => 'bbb')
   const { runner } = contractRunner({ status: 'failed', detail: 'gate failed' })
@@ -175,7 +175,9 @@ test('bound failed 契約＝已核對的失敗終態：不提交但不要求 rec
 
   expect(result.ok).toBe(false)
   expect(result.failureReason).toContain('herdr-failed')
-  expect(result.recoveryRequired).toBeUndefined()
+  expect(result).toMatchObject({ recoveryRequired: true, backendRecovery: {
+    state: 'unknown', nextAction: 'preserve-partial-and-review', backendStopConfirmed: false, redispatchAllowed: false,
+  } })
   expect(commit).not.toHaveBeenCalled()
 })
 
