@@ -105,8 +105,7 @@ export class EventLog {
     }
     const last = seen[type] ? Date.parse(seen[type]!) : 0
     if (Date.now() - last < 24 * 60 * 60 * 1000) return false
-    // A failed append must leave the event eligible for retry.
-    this.append(type, data)
+    this.append(type, data) // a failed append must leave the event eligible for retry
     seen[type] = new Date().toISOString()
     this.writeFileAtomic(this.onceFile, JSON.stringify(seen))
     return true
