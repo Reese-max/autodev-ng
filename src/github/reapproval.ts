@@ -10,10 +10,10 @@ import { extraBillingScopes, globalCostReport } from '../globalcost.js'
 import { acquireLock, releaseLock } from '../lock.js'
 import { ConfigSchema } from '../types.js'
 import { command, githubClient, type GithubClient } from './client.js'
-import { githubStopFile, parseGithubConfig } from './config.js'
+import { githubStopFile, parseGithubConfig, type GithubConfig } from './config.js'
 import { checkoutDir, git, issueTask, prepareCheckout, runtimeConfig } from './job.js'
 import { eligibleForRun } from './repair.js'
-import { branchFor, candidatePolicyHash, fingerprint, issueDir, readState, runDir, saveState, type IssueState } from './state.js'
+import { branchFor, candidatePolicyHash, fingerprint, issueDir, parseIssueState, readState, runDir, saveState, type IssueState } from './state.js'
 
 const sha = z.string().regex(/^[a-f0-9]{64}$/)
 const Request = z.object({ oldFingerprint: sha, newFingerprint: sha, stateSha256: sha, reason: z.string().trim().min(8).max(1000),
@@ -27,6 +27,25 @@ function immutableFile(path: string, text: string): void {
   } else writeFileSync(path, text, { flag: 'wx', mode: 0o600 })
 }
 
+function retirementReceiptHash(cfg: GithubConfig, state: IssueState, newFingerprint: string): string {
+  const retirement = state.reconciliation
+  const refusal = 'Completed requirements-changed reconciliation for the exact fingerprints required; use manual handoff'
+  if (retirement?.kind !== 'requirements-changed') throw new Error(refusal)
+  const path = join(issueDir(cfg, state.issue.number), retirement.receipt)
+  try {
+    if (!lstatSync(path).isFile()) throw new Error('Expected a regular retirement receipt file')
+    const text = readFileSync(path, 'utf8'), receipt = JSON.parse(text)
+    const observed = receipt.observation, after = receipt.after
+    if (receipt.phase === 'completed' && receipt.at === retirement.at && after?.status === 'cancelled'
+      && after.fingerprint === state.fingerprint && after.reconciliation?.key === retirement.key
+      && after.reconciliation.receipt === retirement.receipt && after.reconciliation.kind === retirement.kind
+      && observed?.kind === retirement.kind && observed.repo === cfg.repo && observed.issue === state.issue.number
+      && observed.originalFingerprint === state.fingerprint && observed.currentFingerprint === newFingerprint
+      && digest(JSON.stringify(observed)) === retirement.key) return digest(text)
+  } catch (cause) { throw new Error(refusal, { cause }) }
+  throw new Error(refusal)
+}
+
 /** A trusted local operator action, never called by sync, Issue text or the Worker.
  * Queueing does not start an engine or reset lifetime attempts, historic databases or publication policy. */
 export async function reapproveIssue(file: string, number: number, input: ReapprovalRequest, options: { client?: GithubClient } = {}) {
@@ -37,9 +56,9 @@ export async function reapproveIssue(file: string, number: number, input: Reappr
   const token = acquireLock(join(cfg.dataDir, 'runner.lock'))
   if (!token) throw new Error('Runner active; no requirement approval performed')
   try {
-    const state = readState(cfg, number)
-    if (!state) throw new Error('Issue state not found')
-    const stateFile = join(issueDir(cfg, number), 'state.json'), original = readFileSync(stateFile, 'utf8')
+    const stateFile = join(issueDir(cfg, number), 'state.json')
+    if (!existsSync(stateFile)) throw new Error('Issue state not found')
+    const original = readFileSync(stateFile, 'utf8'), state = parseIssueState(cfg, number, original)
     const actor = command('gh', ['api', '--hostname', 'github.com', 'user', '--jq', '.login'])
     if (!cfg.authors.some(a => a.toLowerCase() === actor.toLowerCase())) throw new Error('Reapproval requires an authenticated allowed operator')
     const client = options.client ?? githubClient(cfg)
@@ -70,6 +89,7 @@ export async function reapproveIssue(file: string, number: number, input: Reappr
       status: 'queued', runs: state.runs, nextRunAt: 0, history: state.history, detail: `Requirement ${version} explicitly approved by ${actor}` }
     runtimeConfig(cfg, candidate, sourceBytes) // Preserve supported engine, review, verification and cost-policy admission.
     const local = () => {
+      const retirementSha256 = retirementReceiptHash(cfg, state, request.newFingerprint)
       const expectedRuns = state.runs - (state.requirement?.priorRuns ?? 0)
       const cwd = checkoutDir(cfg, state)
       let head: string | null = null
@@ -103,7 +123,7 @@ export async function reapproveIssue(file: string, number: number, input: Reappr
       const nextReservation = source.engines[cfg.engine]?.costPerRunUsd ?? source.failureCostEstimateUsd
       if (!budget.complete || budget.bookedUsd >= source.globalDailyHardUsd || budget.bookedUsd + nextReservation > source.globalDailyHardUsd)
         throw new Error('Global budget exhausted or accounting incomplete; no successor queued')
-      return { head, executions, budget }
+      return { retirementSha256, head, executions, budget }
     }
     const inspect = async () => {
       if (await client.findPr(branchFor(number)) || await client.findLinkedPr(number)) throw new Error('Existing PR ownership/head requires manual handoff')
